@@ -63,7 +63,8 @@ class FeedbackCommandRegistry:
             "categories": self.logic.config.get("default_categories", ["功能", "优化", "建议", "bug"]),
             "timeout": self.logic.config.get("timeout", 60),
             "max_content_length": self.logic.config.get("max_content_length", 500),
-            "id_prefix": self.logic.config.get("id_prefix", "#")
+            "id_prefix": self.logic.config.get("id_prefix", "#"),
+            "page_size": self.logic.config.get("page_size", 10)
         }
     
     def _check_group(self, source_group_id):
@@ -234,14 +235,14 @@ class FeedbackCommandRegistry:
             if error_msg:
                 await self.send_message(event, error_msg)
                 return
-            
+
             config = self._get_group_config(group_data)
             feedback_group_id = group_data["id"]
-            
+
             # 获取所有反馈
             feedback_manager = self.logic.get_feedback_manager(feedback_group_id)
             all_feedbacks = feedback_manager.list_all_feedbacks(feedback_group_id)
-            
+
             if not all_feedbacks:
                 msg = {
                     "html": """
@@ -254,10 +255,68 @@ class FeedbackCommandRegistry:
                 }
                 await self.send_message(event, msg)
                 return
-            
-            # 构建列表消息
-            msg = self.templates.build_feedback_list(all_feedbacks, config["categories"])
-            await self.send_message(event, msg)
+
+            page = 1
+            page_size = config.get("page_size", 10)
+            max_idle_rounds = 10
+            idle_rounds = 0
+
+            conv = event.conversation(timeout=config["timeout"])
+
+            while conv.is_active:
+                msg = self.templates.build_feedback_list(
+                    all_feedbacks, config["categories"],
+                    page=page, page_size=page_size,
+                )
+                await self.send_message(event, msg)
+                total_pages = msg.get("total_pages", 1)
+
+                reply = await conv.wait()
+                if reply is None or not conv.is_active:
+                    return
+
+                text = reply.get_text().strip()
+                low = text.lower()
+
+                new_page = None
+                if low in self.cancel_keywords:
+                    await self.send_message(event, self.templates.build_cancel())
+                    conv.stop()
+                    return
+                elif low in ("下一页", "next", "+", "下"):
+                    new_page = page + 1
+                elif low in ("上一页", "prev", "-", "上"):
+                    new_page = page - 1
+                elif low in ("首页", "first"):
+                    new_page = 1
+                elif low in ("末页", "last", "尾页"):
+                    new_page = total_pages
+                else:
+                    try:
+                        new_page = int(text)
+                    except ValueError:
+                        await self.send_message(event, self.templates.build_error(
+                            "无效的输入",
+                            "请回复：下一页 / 上一页 / 页码 / 首页 / 末页 / 取消"
+                        ))
+                        idle_rounds += 1
+                        if idle_rounds >= max_idle_rounds:
+                            conv.stop()
+                            return
+                        continue
+
+                if new_page < 1 or new_page > total_pages:
+                    await self.send_message(event, self.templates.build_error(
+                        "页码超出范围", f"有效范围：1 ~ {total_pages}"
+                    ))
+                    idle_rounds += 1
+                    if idle_rounds >= max_idle_rounds:
+                        conv.stop()
+                        return
+                    continue
+
+                idle_rounds = 0
+                page = new_page
         
         @command(self.commands["status"], help="修改反馈状态（提交者或管理员）")
         async def feedback_status_command(event):
@@ -1180,26 +1239,28 @@ JSON 数据
             "2": "超时",
             "3": "长度",
             "4": "前缀",
-            "5": "成员"
+            "5": "页数",
+            "6": "成员"
         }
-        
+
         config_type = config_map.get(choice)
         if not config_type:
-            msg = self.templates.build_error("无效的选择", "请输入1-5的数字")
+            msg = self.templates.build_error("无效的选择", "请输入1-6的数字")
             await self.send_message(event, msg)
             return
-        
+
         # 成员管理单独处理
         if config_type == "成员":
             await self._handle_member_management(event, user_id, source_group_id)
             return
-        
+
         # 获取当前值
         current_value = group_data["config"].get({
             "类别": "categories",
             "超时": "timeout",
             "长度": "max_content_length",
-            "前缀": "id_prefix"
+            "前缀": "id_prefix",
+            "页数": "page_size"
         }[config_type])
         
         # 提示输入新值
@@ -1258,7 +1319,20 @@ JSON 数据
                 await self.send_message(event, msg)
                 return
             config_updates["id_prefix"] = new_value
-        
+
+        elif config_type == "页数":
+            try:
+                page_size = int(new_value)
+                if page_size < 1 or page_size > 20:
+                    msg = self.templates.build_error("参数错误", "每页条数必须在1-20之间")
+                    await self.send_message(event, msg)
+                    return
+                config_updates["page_size"] = page_size
+            except ValueError:
+                msg = self.templates.build_error("参数错误", "每页条数必须是数字")
+                await self.send_message(event, msg)
+                return
+
         elif config_type == "成员":
             return
         

@@ -434,10 +434,11 @@ class FeedbackTemplates:
         <div style="margin-bottom: 8px;"><strong>类别:</strong> {categories}</div>
         <div style="margin-bottom: 8px;"><strong>超时时间:</strong> {config.get('timeout', 60)}秒</div>
         <div style="margin-bottom: 8px;"><strong>内容最大长度:</strong> {config.get('max_content_length', 500)}字</div>
-        <div><strong>反馈ID前缀:</strong> {config.get('id_prefix', '#')}</div>
+        <div style="margin-bottom: 8px;"><strong>反馈ID前缀:</strong> {config.get('id_prefix', '#')}</div>
+        <div><strong>列表每页条数:</strong> {config.get('page_size', 10)}</div>
     </div>
 </div>"""
-        
+
         markdown = f"""**反馈组信息**
 
 **基本信息**
@@ -451,8 +452,9 @@ class FeedbackTemplates:
 类别: {categories}
 超时时间: {config.get('timeout', 60)}秒
 内容最大长度: {config.get('max_content_length', 500)}字
-反馈ID前缀: {config.get('id_prefix', '#')}"""
-        
+反馈ID前缀: {config.get('id_prefix', '#')}
+列表每页条数: {config.get('page_size', 10)}"""
+
         text = f"""反馈组信息
 
 基本信息
@@ -466,7 +468,8 @@ class FeedbackTemplates:
 类别: {categories}
 超时时间: {config.get('timeout', 60)}秒
 内容最大长度: {config.get('max_content_length', 500)}字
-反馈ID前缀: {config.get('id_prefix', '#')}"""
+反馈ID前缀: {config.get('id_prefix', '#')}
+列表每页条数: {config.get('page_size', 10)}"""
         
         return {"html": html, "markdown": markdown, "text": text}
     
@@ -566,20 +569,42 @@ class FeedbackTemplates:
     # ==================== 反馈列表相关模板 ====================
     
     @classmethod
-    def build_feedback_list(cls, feedbacks: List[Dict], categories: List[str], show_status: Optional[str] = None):
-        """构建反馈列表"""
-        # 按状态分组
+    def build_feedback_list(cls, feedbacks: List[Dict], categories: List[str],
+                            show_status: Optional[str] = None,
+                            page: int = 1, page_size: int = 10):
+        """构建反馈列表（分页 + 未处理优先）"""
+        import math
+
+        # 状态优先级：未处理在前；同状态内按时间倒序
+        status_priority = {"pending": 0, "processing": 1, "completed": 2, "rejected": 3}
+        sorted_feedbacks = sorted(
+            feedbacks,
+            key=lambda f: (status_priority.get(f["status"], 9), -f.get("timestamp", 0))
+        )
+
+        # 可选状态过滤（保留参数兼容性；分页基于过滤后列表）
+        if show_status:
+            sorted_feedbacks = [f for f in sorted_feedbacks if f["status"] == show_status]
+
+        # 分页计算
+        total_items = len(sorted_feedbacks)
+        total_pages = max(1, math.ceil(total_items / page_size)) if page_size > 0 else 1
+        page = max(1, min(page, total_pages))
+        start = (page - 1) * page_size
+        end = start + page_size
+        page_feedbacks = sorted_feedbacks[start:end] if page_size > 0 else sorted_feedbacks
+
+        # 按状态分组（基于当前页）
         status_feedbacks = {
             "pending": [],
             "processing": [],
             "completed": [],
             "rejected": []
         }
-        
-        for feedback in feedbacks:
+        for feedback in page_feedbacks:
             status_feedbacks[feedback["status"]].append(feedback)
-        
-        # 按类别分组统计
+
+        # 按类别分组统计（基于全部数据，便于用户判断是否翻页）
         category_stats = {}
         for category in categories:
             category_feedbacks = [f for f in feedbacks if f["category"] == category]
@@ -589,8 +614,8 @@ class FeedbackTemplates:
                 "processing": sum(1 for f in category_feedbacks if f["status"] == "processing"),
                 "completed": sum(1 for f in category_feedbacks if f["status"] == "completed")
             }
-        
-        # 整体统计
+
+        # 整体统计（基于全部数据）
         total_stats = {
             "total": len(feedbacks),
             "pending": sum(1 for f in feedbacks if f["status"] == "pending"),
@@ -685,80 +710,84 @@ class FeedbackTemplates:
         </details>
     </div>
 
-    <div style="font-size: 13px; margin-bottom: 8px; font-weight: bold;">详细反馈</div>
+    <div style="font-size: 13px; margin-bottom: 8px; font-weight: bold;">详细反馈（第 {page}/{total_pages} 页）</div>
     {accordion_html}
+
+    <div style="margin-top: 12px; padding: 10px; background: rgba(21, 101, 192, 0.05); border-radius: 6px; text-align: center;">
+        <div style="font-size: 13px; color: #1565c0; font-weight: bold; margin-bottom: 4px;">
+            第 {page}/{total_pages} 页（每页 {page_size} 条 · 未处理优先）
+        </div>
+        <div style="font-size: 12px; color: #666;">
+            回复：下一页 | 上一页 | 页码（如 3） | 首页 | 末页 | 取消
+        </div>
+    </div>
 </div>"""
         
-        # 过滤反馈列表（Markdown和Text默认不显示已完成，除非指定）
-        if show_status:
-            filtered_feedbacks = [f for f in feedbacks if f["status"] == show_status]
-        else:
-            # 默认只显示待处理和处理中
-            filtered_feedbacks = [f for f in feedbacks if f["status"] in ["pending", "processing"]]
-        
-        # 构建Markdown
+        # 构建Markdown（基于当前页 page_feedbacks）
         md_categories = ""
         for category in categories:
             stats = category_stats[category]
             md_categories += f"**{category}** (共{stats['total']}条): 待处理{stats['pending']} | 处理中{stats['processing']} | 已完成{stats['completed']}\n\n"
-        
+
         md_feedbacks = ""
-        for feedback in filtered_feedbacks:
+        for feedback in page_feedbacks:
             md_feedbacks += cls.build_single_feedback_item_markdown(feedback) + "\n\n"
-        
-        # 如果过滤后有内容，添加提示
-        if show_status:
-            status_text = cls._get_status_text(show_status)
-            markdown = f"""**反馈列表**（仅显示{status_text}）
+
+        if not page_feedbacks:
+            md_feedbacks = "（本页无反馈数据）\n\n"
+
+        page_header = f"（第 {page}/{total_pages} 页）"
+        filter_note = f"（仅显示{cls._get_status_text(show_status)}）" if show_status else ""
+
+        markdown = f"""**反馈列表**{filter_note}
 
 **统计:** 总计{total_stats['total']} | 待处理{total_stats['pending']} | 处理中{total_stats['processing']} | 已完成{total_stats['completed']}
 
 **按类别统计:**
 {md_categories}
-**详细反馈:**
-{md_feedbacks}"""
-        else:
-            markdown = f"""**反馈列表**
+**详细反馈**{page_header}
 
-**统计:** 总计{total_stats['total']} | 待处理{total_stats['pending']} | 处理中{total_stats['processing']} | 已完成{total_stats['completed']}
+{md_feedbacks}
+---
 
-**按类别统计:**
-{md_categories}
-**详细反馈:**
-{md_feedbacks}"""
-        
+第 {page}/{total_pages} 页（每页 {page_size} 条 · 未处理优先）
+回复：下一页 | 上一页 | 页码（如 3） | 首页 | 末页 | 取消"""
+
         # 构建Text
         text_categories = ""
         for category in categories:
             stats = category_stats[category]
             text_categories += f"{category} (共{stats['total']}条): 待处理{stats['pending']} | 处理中{stats['processing']} | 已完成{stats['completed']}\n"
-        
+
         text_feedbacks = ""
-        for feedback in filtered_feedbacks:
+        for feedback in page_feedbacks:
             text_feedbacks += cls.build_single_feedback_item_text(feedback) + "\n\n"
-        
-        # 如果过滤后有内容，添加提示
-        if show_status:
-            status_text = cls._get_status_text(show_status)
-            text = f"""反馈列表（仅显示{status_text}）
+
+        if not page_feedbacks:
+            text_feedbacks = "（本页无反馈数据）\n\n"
+
+        text = f"""反馈列表{filter_note}
 
 统计: 总计{total_stats['total']} | 待处理{total_stats['pending']} | 处理中{total_stats['processing']} | 已完成{total_stats['completed']}
 
 按类别统计:
 {text_categories}
-详细反馈:
-{text_feedbacks}"""
-        else:
-            text = f"""反馈列表
+详细反馈{page_header}
 
-统计: 总计{total_stats['total']} | 待处理{total_stats['pending']} | 处理中{total_stats['processing']} | 已完成{total_stats['completed']}
+{text_feedbacks}
+---
 
-按类别统计:
-{text_categories}
-详细反馈:
-{text_feedbacks}"""
-        
-        return {"html": html, "markdown": markdown, "text": text}
+第 {page}/{total_pages} 页（每页 {page_size} 条 · 未处理优先）
+回复：下一页 | 上一页 | 页码（如 3） | 首页 | 末页 | 取消"""
+
+        return {
+            "html": html,
+            "markdown": markdown,
+            "text": text,
+            "total_pages": total_pages,
+            "page": page,
+            "page_size": page_size,
+        }
     
     @classmethod
     def build_single_feedback_item(cls, feedback: Dict):
@@ -1230,11 +1259,12 @@ class FeedbackTemplates:
         2. 超时时间 (当前: {config.get('timeout', 60)}秒)
         3. 内容最大长度 (当前: {config.get('max_content_length', 500)}字)
         4. 反馈ID前缀 (当前: {config.get('id_prefix', '#')})
-        5. 成员管理（添加/移除管理员或维护者）
+        5. 列表每页条数 (当前: {config.get('page_size', 10)}条)
+        6. 成员管理（添加/移除管理员或维护者）
     </div>
     <div style="font-size: 12px; margin-top: 8px;">回复序号选择要配置的项（60秒内有效）</div>
 </div>"""
-        
+
         markdown = f"""**配置反馈组**
 
 反馈组: {group_data['name']}
@@ -1248,10 +1278,11 @@ class FeedbackTemplates:
 2. 超时时间 (当前: {config.get('timeout', 60)}秒)
 3. 内容最大长度 (当前: {config.get('max_content_length', 500)}字)
 4. 反馈ID前缀 (当前: {config.get('id_prefix', '#')})
-5. 成员管理（添加/移除管理员或维护者）
+5. 列表每页条数 (当前: {config.get('page_size', 10)}条)
+6. 成员管理（添加/移除管理员或维护者）
 
 回复序号选择要配置的项（60秒内有效）"""
-        
+
         text = f"""配置反馈组
 
 反馈组: {group_data['name']}
@@ -1265,7 +1296,8 @@ class FeedbackTemplates:
 2. 超时时间 (当前: {config.get('timeout', 60)}秒)
 3. 内容最大长度 (当前: {config.get('max_content_length', 500)}字)
 4. 反馈ID前缀 (当前: {config.get('id_prefix', '#')})
-5. 成员管理（添加/移除管理员或维护者）
+5. 列表每页条数 (当前: {config.get('page_size', 10)}条)
+6. 成员管理（添加/移除管理员或维护者）
 
 回复序号选择要配置的项（60秒内有效）"""
         
@@ -1477,7 +1509,8 @@ class FeedbackTemplates:
             "类别": ("请输入新的反馈类别（用逗号分隔）:", "如: 功能,优化,建议,bug"),
             "超时": ("请输入新的超时时间（秒，10-300）:", "当前超时: {}秒".format(current_value)),
             "长度": ("请输入新的内容最大长度（字，10-2000）:", "当前限制: {}字".format(current_value)),
-            "前缀": ("请输入新的反馈ID前缀:", "当前前缀: {}".format(current_value))
+            "前缀": ("请输入新的反馈ID前缀:", "当前前缀: {}".format(current_value)),
+            "页数": ("请输入新的列表每页条数（1-20）:", "当前每页: {}条".format(current_value))
         }
         
         title, hint = prompts.get(config_type, ("请输入新值:", ""))

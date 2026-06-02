@@ -68,7 +68,10 @@ class Main(BaseModule):
                 "id_prefix": "#",
                 
                 # 存储前缀
-                "storage_prefix": "fb_"
+                "storage_prefix": "fb_",
+                
+                # 反馈列表每页条数
+                "page_size": 10
             }
             
             self.sdk.config.setConfig("Feedback", default_config)
@@ -82,7 +85,8 @@ class Main(BaseModule):
             "timeout": 60,
             "max_content_length": 500,
             "id_prefix": "#",
-            "storage_prefix": "fb_"
+            "storage_prefix": "fb_",
+            "page_size": 10
         }
         
         for key, value in default_config.items():
