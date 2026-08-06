@@ -163,7 +163,11 @@ class FeedbackGroupManager:
         if not group_data:
             return False, "反馈组不存在"
         
-        group_data["admin_ids"] = new_admin_ids
+        if new_admin_ids:
+            group_data["creator_id"] = new_admin_ids[0]
+            group_data["admin_ids"] = new_admin_ids[1:]
+        else:
+            group_data["admin_ids"] = []
         self.storage.set(f"{self.group_prefix}{group_id}", group_data)
         
         self.logger.info(f"更新反馈组 {group_id} 管理员 by {operator_id}: {new_admin_ids}")
@@ -353,7 +357,10 @@ class FeedbackManager:
     def _generate_feedback_id(self, feedback_group_id: str) -> str:
         key = f"{self.feedback_prefix}{feedback_group_id}:next_id"
         next_id = self.storage.get(key, 1)
-        id_prefix = self.storage.get(f"fb_group:{feedback_group_id}.config.id_prefix", "#")
+        group_data = self.storage.get(f"fb_group:{feedback_group_id}")
+        id_prefix = "#"
+        if group_data and isinstance(group_data, dict):
+            id_prefix = group_data.get("config", {}).get("id_prefix", "#")
         feedback_id = f"{id_prefix}{next_id}"
         self.storage.set(key, next_id + 1)
         return feedback_id

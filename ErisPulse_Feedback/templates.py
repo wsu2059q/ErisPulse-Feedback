@@ -252,7 +252,7 @@ class FeedbackTemplates:
             {group['id']}
         </div>
     </div>
-    <div style="font-size: 12px; margin-bottom: 4px;">创建者: {group['admin_ids'][0] if group['admin_ids'] else 'N/A'}</div>
+    <div style="font-size: 12px; margin-bottom: 4px;">创建者: {group.get('creator_id', 'N/A')}</div>
     <div style="font-size: 12px; margin-bottom: 4px;">管理员: {admins}</div>
     <div style="font-size: 12px;">关联群聊数: {len(group.get('allowed_groups', []))}</div>
     <div style="font-size: 11px; color: #666; margin-top: 4px;">创建时间: {created_time}</div>
@@ -272,7 +272,7 @@ class FeedbackTemplates:
             created_time = cls._format_time(group["created_at"])
             admins = ", ".join(group["admin_ids"][:2])
             groups_md += f"""**{i}. {group['name']}** ({group['id']})
-创建者: {group['admin_ids'][0] if group['admin_ids'] else 'N/A'}
+创建者: {group.get('creator_id', 'N/A')}
 管理员: {admins}
 关联群聊数: {len(group.get('allowed_groups', []))}
 创建时间: {created_time}
@@ -290,7 +290,7 @@ class FeedbackTemplates:
             created_time = cls._format_time(group["created_at"])
             admins = ", ".join(group["admin_ids"][:2])
             groups_text += f"""{i}. {group['name']} ({group['id']})
-创建者: {group['admin_ids'][0] if group['admin_ids'] else 'N/A'}
+创建者: {group.get('creator_id', 'N/A')}
 管理员: {admins}
 关联群聊数: {len(group.get('allowed_groups', []))}
 创建时间: {created_time}
@@ -306,9 +306,10 @@ class FeedbackTemplates:
         return {"html": html, "markdown": markdown, "text": text}
     
     @classmethod
-    def build_current_admins(cls, group_id: str, group_name: str, current_admins: List[str]):
+    def build_current_admins(cls, group_id: str, group_name: str, creator_id: str,
+                             current_admins: List[str]):
         """构建当前管理员信息"""
-        admins_text = "\n".join([f"- {admin}" for admin in current_admins])
+        admins_text = "\n".join([f"- {admin}" for admin in current_admins]) if current_admins else "- 无"
         
         html = f"""
 <div style="padding: 12px; border-radius: 8px;">
@@ -319,7 +320,7 @@ class FeedbackTemplates:
         <div style="font-size: 12px;">{admins_text}</div>
     </div>
     
-    <div style="font-size: 12px; color: #666; margin-top: 8px;">创建者: {current_admins[0] if current_admins else 'N/A'}</div>
+    <div style="font-size: 12px; color: #666; margin-top: 8px;">创建者: {creator_id or 'N/A'}</div>
 </div>"""
         
         markdown = f"""**反馈组:** {group_name} ({group_id})
@@ -327,23 +328,27 @@ class FeedbackTemplates:
 **当前管理员列表：**
 {admins_text}
 
-创建者: {current_admins[0] if current_admins else 'N/A'}"""
+创建者: {creator_id or 'N/A'}"""
         
         text = f"""反馈组: {group_name} ({group_id})
 
 当前管理员列表：
 {admins_text}
 
-创建者: {current_admins[0] if current_admins else 'N/A'}"""
+创建者: {creator_id or 'N/A'}"""
         
         return {"html": html, "markdown": markdown, "text": text}
     
     @classmethod
     def build_admins_updated(cls, group_id: str, new_admins: List[str]):
         """构建管理员更新成功消息"""
-        admins_text = ", ".join(new_admins[:3])  # 只显示前3个
-        if len(new_admins) > 3:
-            admins_text += f" 等{len(new_admins)}个"
+        new_creator = new_admins[0] if new_admins else "N/A"
+        rest_admins = new_admins[1:]
+        admins_text = ", ".join(rest_admins[:3])
+        if len(rest_admins) > 3:
+            admins_text += f" 等{len(rest_admins)}个"
+        if not rest_admins:
+            admins_text = "无"
         
         html = f"""
 <div style="padding: 16px; border-radius: 8px; text-align: center;">
@@ -354,7 +359,7 @@ class FeedbackTemplates:
     <div style="font-size: 14px;">
         新管理员: {admins_text}
     </div>
-    <div style="font-size: 12px; color: #666; margin-top: 8px;">创建者: {new_admins[0]}</div>
+    <div style="font-size: 12px; color: #666; margin-top: 8px;">创建者: {new_creator}</div>
 </div>"""
         
         markdown = f"""**管理员已更新**
@@ -363,7 +368,7 @@ class FeedbackTemplates:
 
 新管理员: {admins_text}
 
-创建者: {new_admins[0]}"""
+创建者: {new_creator}"""
         
         text = f"""管理员已更新
 
@@ -371,7 +376,7 @@ class FeedbackTemplates:
 
 新管理员: {admins_text}
 
-创建者: {new_admins[0]}"""
+创建者: {new_creator}"""
         
         return {"html": html, "markdown": markdown, "text": text}
     
@@ -713,12 +718,9 @@ class FeedbackTemplates:
     <div style="font-size: 13px; margin-bottom: 8px; font-weight: bold;">详细反馈（第 {page}/{total_pages} 页）</div>
     {accordion_html}
 
-    <div style="margin-top: 12px; padding: 10px; background: rgba(21, 101, 192, 0.05); border-radius: 6px; text-align: center;">
-        <div style="font-size: 13px; color: #1565c0; font-weight: bold; margin-bottom: 4px;">
-            第 {page}/{total_pages} 页（每页 {page_size} 条 · 未处理优先）
-        </div>
+    <div style="margin-top: 12px; padding: 8px 10px; background: rgba(21, 101, 192, 0.05); border-radius: 6px; text-align: center;">
         <div style="font-size: 12px; color: #666;">
-            回复：下一页 | 上一页 | 页码（如 3） | 首页 | 末页 | 取消
+            回复：下一页 / 上一页 / 页码 / 首页 / 末页 / 取消
         </div>
     </div>
 </div>"""
@@ -750,8 +752,7 @@ class FeedbackTemplates:
 {md_feedbacks}
 ---
 
-第 {page}/{total_pages} 页（每页 {page_size} 条 · 未处理优先）
-回复：下一页 | 上一页 | 页码（如 3） | 首页 | 末页 | 取消"""
+回复：下一页 / 上一页 / 页码 / 首页 / 末页 / 取消"""
 
         # 构建Text
         text_categories = ""
@@ -777,8 +778,7 @@ class FeedbackTemplates:
 {text_feedbacks}
 ---
 
-第 {page}/{total_pages} 页（每页 {page_size} 条 · 未处理优先）
-回复：下一页 | 上一页 | 页码（如 3） | 首页 | 末页 | 取消"""
+回复：下一页 / 上一页 / 页码 / 首页 / 末页 / 取消"""
 
         return {
             "html": html,

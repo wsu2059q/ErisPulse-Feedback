@@ -46,41 +46,10 @@ class Main(BaseModule):
     def _load_config(self):
         config = self.sdk.config.getConfig("Feedback", {})
         
-        if not config:
-            # 设置默认配置
-            default_config = {
-                # 命令配置
-                "commands": ["提交反馈", "反馈列表", "修改状态", "反馈帮助", "设置反馈组", "导出数据", "导入数据", "编辑反馈"],
-                
-                # 全局管理员ID列表
-                "global_admins": [],
-                
-                # 反馈类别
-                "default_categories": ["功能", "优化", "建议", "bug"],
-                
-                # 超时时间（秒）
-                "timeout": 60,
-                
-                # 内容最大长度
-                "max_content_length": 500,
-                
-                # 反馈ID前缀
-                "id_prefix": "#",
-                
-                # 存储前缀
-                "storage_prefix": "fb_",
-                
-                # 反馈列表每页条数
-                "page_size": 10
-            }
-            
-            self.sdk.config.setConfig("Feedback", default_config)
-            self.logger.info("已创建默认配置")
-            return default_config
-        
-            # 验证并补充配置
+        # 默认配置
         default_config = {
             "commands": ["提交反馈", "反馈列表", "修改状态", "反馈帮助", "设置反馈组", "导出数据", "导入数据", "编辑反馈"],
+            "global_admins": [],
             "default_categories": ["功能", "优化", "建议", "bug"],
             "timeout": 60,
             "max_content_length": 500,
@@ -89,13 +58,17 @@ class Main(BaseModule):
             "page_size": 10
         }
         
+        if not config:
+            self.sdk.config.setConfig("Feedback", default_config)
+            self.logger.info("已创建默认配置")
+            return default_config
+        
+        # 合并缺失的默认项
         for key, value in default_config.items():
             if key not in config:
                 config[key] = value
                 self.logger.warning(f"配置项 {key} 未设置，使用默认值: {value}")
         
-        # 保存更新后的配置
         self.sdk.config.setConfig("Feedback", config)
-        
         self.logger.info("配置加载完成")
         return config
