@@ -1,6 +1,6 @@
 [project]
 name = "ErisPulse-Feedback"
-version = "1.2.0"
+version = "1.2.1"
 description = "ErisPulse 反馈系统模块"
 readme = "README.md"
 requires-python = ">=3.10"
